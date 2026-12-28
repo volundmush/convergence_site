@@ -4,3 +4,6 @@ raw
 keystone/.pnpm-store
 keystone/.keystone
 keystone/pnpm-lock.yaml
+keystone/public/files/
+keystone/public/images/
+letsencrypt/acme.json
