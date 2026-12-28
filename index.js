@@ -1305,32 +1305,22 @@ return json.encode(ret)
 ret = {}
 themesRaw = rhost.strfunc("lcon", "#theme")
 for dbref in string.gmatch(themesRaw, "([^%s]+)") do
-	objid = rhost.strfunc("objid", dbref)
-	attrobjid = string.gsub(objid, ":", "_")
 	approved = rhost.strfunc("get", dbref .. "/approved") == '1'
-	category = rhost.strfunc("get", dbref .. "/category")
-	spireway = rhost.strfunc("get", dbref .. "/spireway_link")
-	description = rhost.parseansi( rhost.strfunc("get", dbref .. "/desc") )
 	membersRaw = rhost.strfunc("get", dbref .. "/members")
 
-	players = {}
+	approvedCount = 0
 	for pdbref in string.gmatch(membersRaw, "([^%s]+)") do
-		player = {}
-		player.name = rhost.strfunc("name", pdbref)
-		player.cname = rhost.parseansi(rhost.strfunc("cname", pdbref))
-		player.dbref = pdbref
-		player.approved = rhost.strfunc("eval", "[hasflag(" .. pdbref .. ",WANDERER)]") == '0'
-		table.insert(players, player)
+		if rhost.strfunc("eval", "[hasflag(" .. pdbref .. ",WANDERER)]") == '0' then
+			approvedCount = approvedCount + 1
+		end
 	end
 
 	if approved then
 		theme = {}
-		theme.description = description
 		theme.name = rhost.strfunc("name", dbref)
 		theme.cname = rhost.parseansi(rhost.strfunc("cname", dbref))
-		theme.members = players
 		theme.dbref = dbref
-		theme.spireway = spireway
+		theme.approvedCount = approvedCount
 		table.insert(ret, theme)
 	end
 end
@@ -1344,6 +1334,60 @@ return json.encode(ret)
 			await logError(error, "GET /gapi/themes/list")
 			ctx.response.status = 500
 			ctx.response.body = { error: "Failed to get themes" }
+		}
+	}))
+
+	router.get("/gapi/themes/fetch/:dbref", cachedGetRoute(async (ctx) => {
+		try {
+			let dbref = `${ctx.params.dbref || ""}`
+			if (!dbref.startsWith("#")) {
+				dbref = `#${dbref}`
+			}
+
+			const luaScript = `
+dbref = "${dbref}"
+approved = rhost.strfunc("get", dbref .. "/approved") == '1'
+if not approved then
+	return json.encode({ error = 404 })
+end
+
+spireway = rhost.strfunc("get", dbref .. "/spireway_link")
+description = rhost.parseansi( rhost.strfunc("get", dbref .. "/desc") )
+membersRaw = rhost.strfunc("get", dbref .. "/members")
+
+players = {}
+for pdbref in string.gmatch(membersRaw, "([^%s]+)") do
+	player = {}
+	player.name = rhost.strfunc("name", pdbref)
+	player.cname = rhost.parseansi(rhost.strfunc("cname", pdbref))
+	player.dbref = pdbref
+	player.approved = rhost.strfunc("eval", "[hasflag(" .. pdbref .. ",WANDERER)]") == '0'
+	table.insert(players, player)
+end
+
+theme = {}
+theme.description = description
+theme.name = rhost.strfunc("name", dbref)
+theme.cname = rhost.parseansi(rhost.strfunc("cname", dbref))
+theme.members = players
+theme.dbref = dbref
+theme.spireway = spireway
+return json.encode(theme)
+`
+			const theme = await rhostLua(luaScript)
+
+			if (theme?.error) {
+				ctx.response.status = 404
+				ctx.response.body = { error: "Theme not found" }
+				return
+			}
+
+			ctx.response.status = 200
+			ctx.response.body = theme
+		} catch (error) {
+			await logError(error, "GET /gapi/themes/fetch/:dbref")
+			ctx.response.status = 500
+			ctx.response.body = { error: "Failed to get theme" }
 		}
 	}))
 
